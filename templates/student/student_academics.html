@@ -81,7 +81,6 @@
         <h3 class="fw-bold text-dark mb-0"><i class="bi bi-mortarboard-fill text-success me-2"></i>Academic History</h3>
         
         <div class="d-flex flex-wrap align-items-center justify-content-start justify-content-md-end gap-2 w-auto">
-            <!-- Native Filter Pill -->
             <div class="bg-white p-1 rounded-pill shadow-sm d-flex align-items-center border">
                 <i class="bi bi-calendar3 text-muted ms-3 me-2 small"></i>
                 <select id="reportYearFilter" class="form-select form-select-sm border-0 bg-transparent fw-bold text-dark shadow-none px-2 pe-4" onchange="filterReports()">
@@ -111,7 +110,6 @@
                     
                     {% for report in rev_chrono_reports %}
                         
-                        <!-- Auto-group by Academic Year -->
                         {% if report.academic_year != ns.current_year %}
                             {% if not loop.first %}</div>{% endif %}
                             <div class="year-group-container mb-5" data-year="{{ report.academic_year }}" id="year-section-{{ report.academic_year|replace('-', '') }}">
@@ -121,10 +119,8 @@
                             {% set ns.current_year = report.academic_year %}
                         {% endif %}
 
-                        <!-- NATIVE CARD -->
                         <div class="card shadow-sm border-0 rounded-4 mb-4 overflow-hidden native-card transition-hover report-card bg-white" data-year="{{ report.academic_year }}">
                             
-                            <!-- Header with "The Big Score" -->
                             <div class="card-header bg-white border-bottom-0 pt-3 pb-3 px-3 px-md-4 d-flex justify-content-between align-items-center report-header" style="cursor: pointer;" data-bs-toggle="collapse" data-bs-target="#collapseReport{{ report.id }}">
                                 <div class="d-flex align-items-center gap-3">
                                     <div class="bg-success bg-opacity-10 text-success rounded-3 d-flex justify-content-center align-items-center flex-shrink-0" style="width: 48px; height: 48px;">
@@ -149,11 +145,9 @@
                                 </div>
                             </div>
                             
-                            <!-- FLASH CARD SUBJECT GRID -->
                             <div id="collapseReport{{ report.id }}" class="collapse {% if loop.index0 == 0 %}show{% endif %}">
                                 <div class="card-body p-3 p-md-4 border-top bg-light bg-opacity-25">
                                     
-                                    <!-- Meta Row -->
                                     <div class="row g-2 mb-4">
                                         <div class="col-4">
                                             <div class="bg-white p-2 rounded-3 border text-center shadow-xs">
@@ -176,13 +170,13 @@
                                     </div>
 
                                     {% if report.subjects %}
-                                    <!-- THE FLASH CARD GRID -->
+                                    <!-- THE FLASH CARD GRID (wrap long subject names cleanly) -->
                                     <div class="row row-cols-2 row-cols-md-3 row-cols-xl-4 g-2 g-md-3">
                                         {% for sub in report.subjects %}
                                         <div class="col">
                                             <div class="card h-100 border-0 shadow-sm rounded-4 transition-hover bg-white p-2 p-md-3">
-                                                <span class="text-muted fw-bold text-uppercase d-block mb-1" style="font-size: 0.5rem; letter-spacing: 0.5px;">{{ sub.category|truncate(12) }}</span>
-                                                <h6 class="khmer-font fw-bold text-dark text-truncate mb-2" title="{{ sub.subject_name }}" style="font-size: 0.85rem;">{{ sub.subject_name }}</h6>
+                                                <span class="text-muted fw-bold text-uppercase d-block mb-1" style="font-size: 0.55rem; letter-spacing: 0.4px; overflow-wrap: anywhere; line-height: 1.25;">{{ sub.category }}</span>
+                                                <h6 class="khmer-font fw-bold text-dark mb-2" style="font-size: 0.85rem; overflow-wrap: anywhere; line-height: 1.3;">{{ sub.subject_name }}</h6>
                                                 
                                                 <div class="d-flex justify-content-between align-items-end mt-auto pt-2 border-top border-light">
                                                     <div class="lh-1">
@@ -199,7 +193,6 @@
                                     </div>
                                     {% endif %}
 
-                                    <!-- Teacher Notes (Flashcard Style) -->
                                     {% if report.teacher_comment %}
                                     <div class="mt-4 p-3 bg-white rounded-4 border border-secondary border-opacity-10 shadow-sm">
                                         <div class="d-flex align-items-start gap-3">
@@ -212,7 +205,6 @@
                                     </div>
                                     {% endif %}
                                     
-                                    <!-- Action Buttons -->
                                     <div class="d-flex gap-2 mt-4 pt-3 border-top border-secondary border-opacity-10">
                                         {% if report.scanned_document %}
                                         <button class="btn btn-sm btn-light border fw-bold text-primary rounded-pill px-3 shadow-sm transition-hover" onclick="openHistoricalScan('{{ url_for('static', filename='uploads/documents/' + report.scanned_document) }}')">
@@ -235,7 +227,7 @@
                             </div>
                         </div>
                     {% endfor %}
-                    </div> <!-- Final container closure -->
+                    </div>
                 {% else %}
                     <div class="text-center p-5 bg-white rounded-4 shadow-sm border-0 mt-4 native-card mx-n3 mx-md-0">
                         <i class="bi bi-journal-x fs-1 text-muted opacity-25 d-block mb-3"></i>
@@ -281,7 +273,6 @@
                 </div>
 
                 {% if rev_chrono_reports|length > 0 %}
-                <!-- THE PERFORMANCE CHART (Pulse View) -->
                 <div class="card shadow-sm border-0 rounded-4 overflow-hidden native-card bg-white mb-4">
                     <div class="card-header bg-white border-bottom-0 pt-4 pb-2 px-4">
                         <h6 class="fw-bold text-dark mb-0"><i class="bi bi-graph-up-arrow text-success me-2"></i>Performance Pulse</h6>
@@ -291,7 +282,6 @@
                             <canvas id="trajectoryChart"></canvas>
                         </div>
 
-                        <!-- JSON Data Island for Chart.js -->
                         <script id="chartDataJson" type="application/json">
                             {
                                 "labels": [{% for r in chrono_reports[-8:] %}"{{ r.month[:3] }} '{{ r.academic_year[-2:] }}"{% if not loop.last %},{% endif %}{% endfor %}],
@@ -301,12 +291,9 @@
                     </div>
                 </div>
 
-                <!-- SMART YEAR NAVIGATOR (Solves the "too long" PC issue) -->
                 <h6 class="fw-bold text-muted text-uppercase mb-2 ms-3 d-none d-lg-block mt-4" style="font-size: 0.75rem; letter-spacing: 0.5px;">Timeline Navigator</h6>
                 <div class="card shadow-sm border-0 rounded-4 overflow-hidden native-card bg-white d-none d-lg-block">
-                    <div class="list-group list-group-flush" id="yearNavigator">
-                        <!-- JS will inject year links here -->
-                    </div>
+                    <div class="list-group list-group-flush" id="yearNavigator"></div>
                 </div>
                 {% endif %}
 
@@ -361,7 +348,6 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        // --- 1. FILTER LOGIC ---
         const reportCards = document.querySelectorAll('.report-card');
         const reportYearFilter = document.getElementById('reportYearFilter');
         const noReportsMessage = document.getElementById('noReportsMessage');
@@ -376,10 +362,8 @@
         const sortedYears = Array.from(reportYears).sort().reverse();
         
         sortedYears.forEach(year => {
-            // Dropdown filter
             reportYearFilter.add(new Option(year, year));
             
-            // Sidebar Navigator (PC Only fix for length)
             if (yearNav) {
                 const link = document.createElement('a');
                 link.href = `#year-section-${year.replace('-', '')}`;
@@ -406,7 +390,6 @@
             } else { noReportsMessage.classList.add('d-none'); }
         }
         
-        // --- 2. CHART LOGIC ---
         const chartDataEl = document.getElementById('chartDataJson');
         if (chartDataEl) {
             try {
@@ -440,7 +423,6 @@
         }
     });
 
-    // --- 3. SCAN VIEWER ENGINE ---
     function openHistoricalScan(url) {
         const docExt = url.split('.').pop().toLowerCase();
         const previewImg = document.getElementById('history_preview_img');
