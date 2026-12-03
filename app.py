@@ -17,35 +17,45 @@ from datetime import datetime, timedelta
 from flask import Flask, flash, redirect, render_template, request, session, url_for, Response, send_from_directory, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 
-# 🚨 THE DRY REFACTOR: Importing all our tools, PLUS the centralized db and logger!
 from helpers import login_required, admin_required, permission_required, real_admin_required, calculate_gpa, get_subject_grade_data, allowed_file, handle_file_upload, db, log_action
 
-# 1. Turn on the flask application
 app = Flask(__name__)
-
-# SECURITY: Flask needs a secret key to use 'session' memory
 app.secret_key = "super_secret_eep_key"
-
-# PWA LOGOUT FIX: Make sessions last 30 days instead of expiring when app closes
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
 
-# --- FILE UPLOAD CONFIGURATION ---
 UPLOAD_FOLDER = 'static/uploads/documents'
 PROFILE_UPLOAD_FOLDER = 'static/uploads/profiles'
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['PROFILE_UPLOAD_FOLDER'] = PROFILE_UPLOAD_FOLDER
 
-# Ensure both upload directories exist
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(PROFILE_UPLOAD_FOLDER, exist_ok=True)
 
 
-# ==============================================================================
-# GLOBAL CONTEXT PROCESSORS
-# ==============================================================================
+def get_default_academic_year(now=None):
+    """Returns the academic year (e.g. '2026-2027') based on the current date."""
+    if now is None:
+        now = datetime.now()
+    # School years starting around August/September span year -> year + 1;
+    # earlier in the calendar year they belong to year - 1 -> year.
+    if now.month >= 8:
+        return f"{now.year}-{now.year + 1}"
+    return f"{now.year - 1}-{now.year}"
+
+
+def get_active_academic_year(now=None):
+    """Uses the saved system_settings academic year if set, otherwise computes it from the date."""
+    computed_year = get_default_academic_year(now)
+    try:
+        sys_raw = db.execute("SELECT value FROM system_settings WHERE key = 'current_academic_year'")
+        if sys_raw and sys_raw[0].get('value') and str(sys_raw[0]['value']).strip():
+            return str(sys_raw[0]['value']).strip()
+    except Exception:
+        pass
+    return computed_year
+
 @app.context_processor
 def inject_pending_staff():
-    """Globally injects the count of pending staff into all HTML templates"""
     if session.get("role") in ["Admin", "Director"]:
         try:
             count = db.execute("SELECT COUNT(*) as count FROM staff WHERE role = 'Pending'")[0]['count']
@@ -56,7 +66,6 @@ def inject_pending_staff():
 
 @app.context_processor
 def inject_translator():
-    """Phase 6: Injects the translation dictionary into all HTML templates"""
     translation_file = os.path.join(app.root_path, 'translations.json')
     translations = {}
     if os.path.exists(translation_file):
@@ -64,24 +73,18 @@ def inject_translator():
             translations = json.load(f)
             
     def translate(key):
-        lang = session.get('lang', 'en') # Defaults to English
-        return translations.get(key, {}).get(lang, key) # Fallback to the raw key if missing
+        lang = session.get('lang', 'en') 
+        return translations.get(key, {}).get(lang, key) 
         
     return dict(_=translate)
 
-
-# ==============================================================================
-# NEIGHBORHOOD: AUTHENTICATION & STAFF MANAGEMENT
-# ==============================================================================
 @app.before_request
 def refresh_session_permissions():
-    """Invisible Background Engine: Syncs the user's session cookie with the live DB on every click."""
     if "user_id" in session and not session.get("real_role"):
         try:
             live_user = db.execute("SELECT role, program_id FROM staff WHERE id = ?", session["user_id"])
             if live_user:
                 session["role"] = live_user[0]["role"]
-                
                 if "program_id" not in session:
                     session["program_id"] = live_user[0]["program_id"]
 
@@ -139,7 +142,6 @@ def register():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     session.clear()
-
     if request.method == "POST":
         username = request.form.get("username")
         password = request.form.get("password")
@@ -542,9 +544,7 @@ def index():
         first_of_this_month = today.replace(day=1)
         last_month_date = first_of_this_month - timedelta(days=1)
         last_month_name = last_month_date.strftime('%B')
-        
-        sys_raw = db.execute("SELECT value FROM system_settings WHERE key = 'current_academic_year'")
-        current_year_default = sys_raw[0]['value'] if sys_raw else "2025-2026"
+        current_year_default = get_active_academic_year(last_month_date)
         
         missing_reports = db.execute("""
             SELECT first_name, last_name, ngo_id FROM students 
@@ -1088,16 +1088,33 @@ def student_academics(id):
         reports = db.execute("SELECT * FROM monthly_reports WHERE student_id = ? ORDER BY academic_year DESC, id DESC", id)
 
     for report in reports:
-        subjects = db.execute("""
-            SELECT COALESCE(s.name, g.custom_subject_name) as subject_name, 
-                   g.score, 
-                   g.max_score,
-                   COALESCE(s.category, 'Custom') as category
-            FROM grades g
-            LEFT JOIN subjects s ON g.subject_id = s.id
-            WHERE g.report_id = ?
-            ORDER BY s.sort_order ASC, subject_name ASC
-        """, report["id"])
+        try:
+            subjects = db.execute("""
+                SELECT COALESCE(s.name, g.custom_subject_name) as subject_name, 
+                       s.khmer_name,
+                       g.score, 
+                       g.max_score,
+                       COALESCE(s.category, 'Custom') as category
+                FROM grades g
+                LEFT JOIN subjects s ON g.subject_id = s.id
+                WHERE g.report_id = ?
+                ORDER BY s.sort_order ASC, subject_name ASC
+            """, report["id"])
+        except RuntimeError as e:
+            # Fallback if the SQLite subjects table hasn't been migrated with khmer_name yet
+            if "no such column: s.khmer_name" not in str(e):
+                raise
+            subjects = db.execute("""
+                SELECT COALESCE(s.name, g.custom_subject_name) as subject_name, 
+                       NULL as khmer_name,
+                       g.score, 
+                       g.max_score,
+                       COALESCE(s.category, 'Custom') as category
+                FROM grades g
+                LEFT JOIN subjects s ON g.subject_id = s.id
+                WHERE g.report_id = ?
+                ORDER BY s.sort_order ASC, subject_name ASC
+            """, report["id"])
         
         for sub in subjects:
             letter, box, text, badge = get_subject_grade_data(sub['score'], sub['max_score'])
@@ -1885,13 +1902,14 @@ def settings():
 
     db.execute("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT)")
     if not db.execute("SELECT * FROM system_settings WHERE key = 'current_academic_year'"):
-        db.execute("INSERT INTO system_settings (key, value) VALUES ('current_academic_year', '2025-2026')")
+        db.execute("INSERT INTO system_settings (key, value) VALUES ('current_academic_year', ?)", get_default_academic_year())
 
     if request.method == "POST":
         action = request.form.get("action")
         
         if action == "add_subject":
             new_subject = request.form.get("new_subject")
+            khmer_name = request.form.get("khmer_name", "")
             category = request.form.get("category", "General") 
             if new_subject:
                 if db.execute("SELECT id FROM subjects WHERE name = ?", new_subject):
@@ -1899,20 +1917,23 @@ def settings():
                 else:
                     max_sort = db.execute("SELECT MAX(sort_order) as max_val FROM subjects")[0]["max_val"]
                     next_sort = (max_sort + 1) if max_sort is not None else 99
-                    db.execute("INSERT INTO subjects (name, sort_order, category) VALUES (?, ?, ?)", new_subject, next_sort, category)
+                    db.execute("INSERT INTO subjects (name, khmer_name, sort_order, category) VALUES (?, ?, ?, ?)", new_subject, khmer_name, next_sort, category)
                     log_action(f"Added new master subject: {new_subject}")
                     flash(f"Successfully added '{new_subject}'!", "success")
+        
         elif action == "update_subjects":
             subjects = db.execute("SELECT id FROM subjects")
             for subject in subjects:
                 sub_id = subject['id']
                 new_name = request.form.get(f"name_{sub_id}")
+                khmer_name = request.form.get(f"khmer_name_{sub_id}", "")
                 sort_order = request.form.get(f"sort_{sub_id}")
                 category = request.form.get(f"category_{sub_id}")
                 if new_name and sort_order is not None and str(sort_order).strip() != "":
-                    db.execute("UPDATE subjects SET name = ?, sort_order = ?, category = ? WHERE id = ?", new_name, sort_order, category, sub_id)
+                    db.execute("UPDATE subjects SET name = ?, khmer_name = ?, sort_order = ?, category = ? WHERE id = ?", new_name, khmer_name, sort_order, category, sub_id)
             log_action("Updated Subject Master Settings")
             flash("Subjects successfully updated!", "success")
+            
         elif action == "delete_subject":
             sub_id = request.form.get("subject_id")
             grade_count = db.execute("SELECT COUNT(*) as count FROM grades WHERE subject_id = ?", sub_id)[0]['count']
@@ -2023,6 +2044,8 @@ def settings():
     programs = db.execute("SELECT * FROM programs ORDER BY id ASC")
     sys_raw = db.execute("SELECT * FROM system_settings")
     sys_settings = {row['key']: row['value'] for row in sys_raw}
+    if not sys_settings.get('current_academic_year'):
+        sys_settings['current_academic_year'] = get_default_academic_year()
     role_permissions = db.execute("SELECT * FROM role_permissions ORDER BY role ASC")
     with open(translation_file, 'r', encoding='utf-8') as f:
         translations = json.load(f)
@@ -2085,6 +2108,12 @@ def sw():
 @app.route('/manifest.json')
 def manifest():
     return send_from_directory('static', 'manifest.json', mimetype='application/manifest+json')
+
+@app.route('/favicon.ico')
+def favicon():
+    """Satisfies browsers looking for a root favicon by redirecting them to the ELM icon"""
+    return send_from_directory(os.path.join(app.root_path, 'static', 'images'),
+                               'elm-icon.png', mimetype='image/png')
 
 # REGISTER BLUEPRINTS
 from routes_academic import academic_bp

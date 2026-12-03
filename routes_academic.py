@@ -9,6 +9,29 @@ from helpers import login_required, permission_required, calculate_gpa, get_subj
 # Define the Blueprint
 academic_bp = Blueprint('academic_bp', __name__)
 
+
+def get_default_academic_year(now=None):
+    """Returns the academic year (e.g. '2026-2027') based on the current date."""
+    if now is None:
+        now = datetime.now()
+    # School years starting around August/September span year -> year + 1;
+    # earlier in the calendar year they belong to year - 1 -> year.
+    if now.month >= 8:
+        return f"{now.year}-{now.year + 1}"
+    return f"{now.year - 1}-{now.year}"
+
+
+def get_active_academic_year(now=None):
+    """Uses the saved system_settings academic year if set, otherwise computes it from the date."""
+    computed_year = get_default_academic_year(now)
+    try:
+        sys_raw = db.execute("SELECT value FROM system_settings WHERE key = 'current_academic_year'")
+        if sys_raw and sys_raw[0].get('value') and str(sys_raw[0]['value']).strip():
+            return str(sys_raw[0]['value']).strip()
+    except Exception:
+        pass
+    return computed_year
+
 # ==============================================================================
 # MASTER GRADEBOOK
 # ==============================================================================
@@ -56,9 +79,7 @@ def academics():
     first_of_this_month = today.replace(day=1)
     last_month_date = first_of_this_month - timedelta(days=1)
     last_month_name = last_month_date.strftime('%B')
-
-    sys_raw = db.execute("SELECT value FROM system_settings WHERE key = 'current_academic_year'")
-    current_year_default = sys_raw[0]['value'] if sys_raw else "2025-2026"
+    current_year_default = get_active_academic_year(last_month_date)
 
     missing_audit = db.execute("""
         SELECT id, first_name, last_name, ngo_id, profile_picture, grade_level
@@ -394,9 +415,7 @@ def delete_report(report_id):
 def academic_review():
     """A powerful query tool to filter, tier, and analyze students by academic standing."""
     program_id = session.get("program_id")
-    
-    sys_raw = db.execute("SELECT value FROM system_settings WHERE key = 'current_academic_year'")
-    current_year_default = sys_raw[0]['value'] if sys_raw else "2025-2026"
+    current_year_default = get_active_academic_year()
     
     academic_year = request.args.get("academic_year", current_year_default)
     timeframe = request.args.get("timeframe", "latest") 
